@@ -1,0 +1,17 @@
+# Core ML and RL libraries
+torch>=2.0.0
+torchvision>=0.15.0
+torchaudio>=2.0.0
+numpy>=1.21.0
+gymnasium[atari]>=0.29.0
+gymnasium[accept-rom-license]>=0.29.0
+ale-py>=0.8.1
+
+# Visualization and monitoring
+tensorboard>=2.12.0
+matplotlib>=3.5.0
+opencv-python>=4.7.0
+pillow>=9.0.0
+
+# Utilities
+tqdm>=4.64.0
