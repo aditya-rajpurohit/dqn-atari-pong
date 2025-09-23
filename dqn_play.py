@@ -55,4 +55,3 @@ if __name__ == "__main__":
     print("Action counts:", c)
     if args.record:
         env.env.close()
-

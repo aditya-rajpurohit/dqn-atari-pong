@@ -28,10 +28,9 @@ LEARNING_RATE = 1e-4
 SYNC_TARGET_FRAMES = 1000
 REPLAY_START_SIZE = 10000
 
-EPSILON_DECAY_LAST_FRAME = 3 * 10**5
+EPSILON_DECAY_LAST_FRAME = 10**5
 EPSILON_START = 1.0
-EPSILON_FINAL = 0.01
-LOG_FREQUENCY = 5
+EPSILON_FINAL = 0.02
 
 Experience = collections.namedtuple('Experience', field_names=['state', 'action', 'reward', 'done', 'new_state'])
 
@@ -49,7 +48,7 @@ class ExperienceBuffer:
         indices = np.random.choice(len(self.buffer), batch_size, replace=False)
         states, actions, rewards, dones, next_states = zip(*[self.buffer[idx] for idx in indices])
         return np.array(states), np.array(actions), np.array(rewards, dtype=np.float32), \
-               np.array(dones, dtype=np.uint8), np.array(next_states)
+            np.array(dones, dtype=np.uint8), np.array(next_states)
 
 class Agent:
     def __init__(self, env, exp_buffer):
@@ -79,12 +78,12 @@ class Agent:
 
         # Handle new gymnasium format
         step_result = self.env.step(action)
-        if len(step_result) == 5:  # New gymnasium format
+        if len(step_result) == 5:
             new_state, reward, terminated, truncated, info = step_result
             is_done = terminated or truncated
-        else:  # Old gym format
+        else:
             new_state, reward, is_done, info = step_result
-        
+
         self.total_reward += reward
 
         exp = Experience(self.state, action, reward, is_done, new_state)
@@ -102,7 +101,7 @@ def calc_loss(batch, net, tgt_net, device="cpu"):
     next_states_v = torch.tensor(next_states).to(device)
     actions_v = torch.tensor(actions).to(device)
     rewards_v = torch.tensor(rewards).to(device)
-    done_mask = torch.tensor(dones, dtype=torch.bool).to(device)  # Fixed deprecated ByteTensor
+    done_mask = torch.tensor(dones, dtype=torch.bool).to(device)
 
     state_action_values = net(states_v).gather(1, actions_v.unsqueeze(-1)).squeeze(-1)
     next_state_values = tgt_net(next_states_v).max(1)[0]
@@ -110,6 +109,7 @@ def calc_loss(batch, net, tgt_net, device="cpu"):
     next_state_values = next_state_values.detach()
 
     expected_state_action_values = next_state_values * GAMMA + rewards_v
+
     return nn.MSELoss()(state_action_values, expected_state_action_values)
 
 if __name__ == "__main__":
@@ -125,7 +125,7 @@ if __name__ == "__main__":
     if args.cuda and torch.cuda.is_available():
         device = torch.device("cuda")
     elif torch.backends.mps.is_available():
-        device = torch.device("mps")  # M4 Pro optimization
+        device = torch.device("mps")
     else:
         device = torch.device("cpu")
     
@@ -158,32 +158,35 @@ if __name__ == "__main__":
         if reward is not None:
             total_rewards.append(reward)
             mean_reward = np.mean(total_rewards[-100:])
-
+            
+            # Model saving and convergence check
             if best_mean_reward is None or best_mean_reward < mean_reward:
                 clean_env_name = args.env.replace("/", "_").replace(":", "_")
                 torch.save(net.state_dict(), clean_env_name + "-best.dat")
                 if best_mean_reward is not None:
                     print("Best mean reward updated %.3f -> %.3f, model saved" % (best_mean_reward, mean_reward))
                 best_mean_reward = mean_reward
-
+            
             if mean_reward > args.reward:
                 print("Solved in %d frames!" % frame_idx)
                 break
-
+            
+            # Logging (every 5 games for performance)
             if len(total_rewards) % 5 == 0:
                 speed = (frame_idx - ts_frame) / (time.time() - ts)
                 ts_frame = frame_idx
                 ts = time.time()
-
+                
                 print("%d: done %d games, mean reward %.3f, eps %.2f, speed %.2f f/s" % (
                     frame_idx, len(total_rewards), mean_reward, epsilon, speed
                 ))
                 
+                # TensorBoard logging
                 writer.add_scalar("epsilon", epsilon, frame_idx)
                 writer.add_scalar("speed", speed, frame_idx)
                 writer.add_scalar("reward_100", mean_reward, frame_idx)
-                writer.add_scalar("reward", reward, frame_idx)
-            
+                writer.add_scalar("reward_single", reward, frame_idx)
+
         if len(buffer) < REPLAY_START_SIZE:
             continue
 
@@ -195,4 +198,5 @@ if __name__ == "__main__":
         loss_t = calc_loss(batch, net, tgt_net, device=device)
         loss_t.backward()
         optimizer.step()
+    
     writer.close()
